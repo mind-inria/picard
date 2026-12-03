@@ -242,9 +242,14 @@ def _regularize_hessian(h, h_off, lambda_min):
     np.fill_diagonal(problematic_locs, False)
     i_pb, j_pb = np.where(problematic_locs)
     h[i_pb, j_pb] += lambda_min - eigenvalues[i_pb, j_pb]
+    # Regularize 1x1 diagonal entries: h[i, i] + h_off[i] >= lambda_min
+    np.fill_diagonal(h, np.maximum(np.diag(h), lambda_min - h_off))
     return h
 
 
 def _solve_hessian(h, h_off, G):
     det = h * h.T - h_off[:, None] * h_off[None, :]
-    return (h.T * G - h_off[:, None] * G.T) / det
+    np.fill_diagonal(det, 1.)
+    out = (h.T * G - h_off[:, None] * G.T) / det
+    np.fill_diagonal(out, np.diag(G) / (np.diag(h) + h_off))
+    return out
