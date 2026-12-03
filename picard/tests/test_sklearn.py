@@ -103,3 +103,33 @@ def test_picard_fastica_fun_parameter_constraints():
     picard = Picard()
     fast_ica = FastICA()
     assert picard._parameter_constraints != fast_ica._parameter_constraints
+
+
+def test_picard_whiten_param():
+    from sklearn.base import clone
+
+    rng = np.random.RandomState(0)
+    X = rng.randn(100, 5) + 3.0
+
+    # __init__ must not mutate whiten=True
+    ica = Picard(whiten=True, random_state=0)
+    assert ica.whiten is True
+    assert clone(ica).whiten is True
+
+    # set_params(whiten=True) must work cleanly
+    ica_set = Picard(whiten=False, random_state=0).set_params(whiten=True)
+    S_set = ica_set.fit_transform(X)
+    assert hasattr(ica_set, 'mean_')
+    assert_array_almost_equal(S_set, ica_set.transform(X))
+    assert_array_almost_equal(X, ica_set.inverse_transform(S_set))
+
+    # whiten="unit-variance" must whiten, set mean_, and yield unit-std sources
+    ica_uv = Picard(whiten="unit-variance", random_state=0)
+    S_uv = ica_uv.fit_transform(X)
+    assert hasattr(ica_uv, 'mean_')
+    assert_array_almost_equal(np.std(S_uv, axis=0), np.ones(5))
+    assert_array_almost_equal(S_uv, ica_uv.transform(X))
+    assert_array_almost_equal(X, ica_uv.inverse_transform(S_uv))
+
+    ica_uv_fit = Picard(whiten="unit-variance", random_state=0).fit(X)
+    assert_array_almost_equal(S_uv, ica_uv_fit.transform(X))

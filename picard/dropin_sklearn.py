@@ -111,6 +111,10 @@ class Picard(FastICA):
             StrOptions({"tanh", "exp", "cube"}),
             callable,
         ]
+        _parameter_constraints["whiten"] = [
+            "boolean",
+            StrOptions({"arbitrary-variance", "unit-variance"}),
+        ]
         self._parameter_constraints = _parameter_constraints
         if max_iter < 1:
             raise ValueError("max_iter should be greater than 1, got "
@@ -118,11 +122,7 @@ class Picard(FastICA):
         self.n_components = n_components
         self.ortho = ortho
         self.extended = extended
-        self._whiten = whiten  # for compatibility
-        if whiten is True:
-            self.whiten = "arbitrary-variance"
-        else:
-            self.whiten = whiten
+        self.whiten = whiten
         self.fun = fun
         self.max_iter = max_iter
         self.tol = tol
@@ -154,11 +154,12 @@ class Picard(FastICA):
             # BaseEstimator._validate_data has been deprecated since
             # scikit-learn@1.6, then removed in version 1.7 in favour
             # of the `validate_data` utility function.
-            X = self._validate_data(X, copy=self.whiten, dtype=FLOAT_DTYPES,
+            X = self._validate_data(X, copy=bool(self.whiten),
+                                    dtype=FLOAT_DTYPES,
                                     ensure_min_samples=2).T
         except AttributeError:
-            X = validate_data(self, X, copy=self.whiten, dtype=FLOAT_DTYPES,
-                              ensure_min_samples=2).T
+            X = validate_data(self, X, copy=bool(self.whiten),
+                              dtype=FLOAT_DTYPES, ensure_min_samples=2).T
 
         random_state = check_random_state(self.random_state)
 
@@ -178,7 +179,7 @@ class Picard(FastICA):
                 % n_components
             )
 
-        if self.whiten == "arbitrary-variance":
+        if self.whiten:
             # Centering the columns (ie the variables)
             X_mean = X.mean(axis=-1)
             X -= X_mean[:, np.newaxis]
@@ -213,14 +214,20 @@ class Picard(FastICA):
         del X1
 
         if compute_sources:
-            if self.whiten == "arbitrary-variance":
+            if self.whiten:
                 S = np.linalg.multi_dot([W, K, X]).T
             else:
                 S = np.dot(W, X).T
         else:
             S = None
 
-        if self.whiten == "arbitrary-variance":
+        if self.whiten:
+            if self.whiten == "unit-variance":
+                if not compute_sources:
+                    S = np.linalg.multi_dot([W, K, X]).T
+                S_std = np.std(S, axis=0, keepdims=True)
+                S /= S_std
+                W /= S_std.T
             self.components_ = np.dot(W, K)
             self.mean_ = X_mean
             self.whitening_ = K
@@ -230,4 +237,4 @@ class Picard(FastICA):
         self.mixing_ = linalg.pinv(self.components_, check_finite=False)
         self._unmixing = W
 
-        return S
+        return S if compute_sources else None
