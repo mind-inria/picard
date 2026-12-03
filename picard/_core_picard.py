@@ -75,7 +75,7 @@ def core_picard(X, density=Tanh(), ortho=False, extended=False, m=7,
     y_list = []
     r_list = []
     signs = np.ones(N)
-    current_loss = _loss(Y, W, density, signs, ortho, extended)
+    current_loss = None
     requested_tolerance = False
     sign_change = False
     gradient_norm = 1.
