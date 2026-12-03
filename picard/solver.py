@@ -231,9 +231,9 @@ def picard(X, fun='tanh', n_components=None, ortho=True, extended=None,
                 return K, W, Y, X_mean
         else:
             if return_n_iter:
-                return K, W, Y, np.zeros(p), n_iter
+                return K, W, Y, np.zeros(n), n_iter
             else:
-                return K, W, Y, np.zeros(p)
+                return K, W, Y, np.zeros(n)
     else:
         if return_n_iter:
             return K, W, Y, n_iter

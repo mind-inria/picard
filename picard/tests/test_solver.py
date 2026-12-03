@@ -177,7 +177,20 @@ def test_shift():
         return_X_mean=True,
         random_state=rng,
     )
+    assert X_mean.shape == (N,)
     assert_allclose(X_mean, 0)
+    _, W, Y, X_mean, _ = picard(
+        X,
+        ortho=False,
+        whiten=False,
+        centering=False,
+        return_X_mean=True,
+        return_n_iter=True,
+        random_state=rng,
+    )
+    assert X_mean.shape == (N,)
+    assert_allclose(X_mean, 0)
+    assert_allclose(Y, np.dot(W, X - X_mean[:, None]), atol=1e-7)
 
 
 def test_picardo():
