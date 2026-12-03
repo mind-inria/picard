@@ -297,6 +297,36 @@ def test_line_search_overflow():
     assert not converged
 
 
+def test_lbfgs_curvature_guard(monkeypatch):
+    """Test that L-BFGS skips memory updates when s^T y <= 0."""
+    from picard import _core_picard
+
+    # Zero input produces G = -I on every iteration, so y = G - G_old = 0
+    X_zero = np.zeros((3, 50))
+    with np.errstate(divide='raise', invalid='raise'):
+        Y_out, W_out, _ = _core_picard.core_picard(
+            X_zero, ortho=False, extended=False, max_iter=3
+        )
+    assert np.all(np.isfinite(W_out))
+    assert np.all(np.isfinite(Y_out))
+
+    # Also verify non-positive curvature pairs are never stored in r_list
+    recorded_r = []
+    orig_lbfgs = _core_picard._l_bfgs_direction
+
+    def wrapped_lbfgs(G, h, h_off, s_list, y_list, r_list, ortho):
+        recorded_r.extend(r_list)
+        return orig_lbfgs(G, h, h_off, s_list, y_list, r_list, ortho)
+
+    monkeypatch.setattr(_core_picard, "_l_bfgs_direction", wrapped_lbfgs)
+    rng = np.random.RandomState(0)
+    X = rng.randn(4, 500)
+    _core_picard.core_picard(
+        X, density=Exp(params={"alpha": 1.0}), ortho=False, max_iter=15
+    )
+    assert all(np.isfinite(r) and r > 0 for r in recorded_r)
+
+
 def test_amari_distance():
     p = 3
     rng = np.random.RandomState(0)
