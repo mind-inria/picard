@@ -132,14 +132,16 @@ def core_picard(X, density=Tanh(), ortho=False, extended=False, m=7,
             break
         # Update the memory
         if n > 0:
-            s_list.append(direction)  # noqa
             y = G - G_old  # noqa
-            y_list.append(y)
-            r_list.append(1. / (np.sum(direction * y)))  # noqa
-            if len(s_list) > m:
-                s_list.pop(0)
-                y_list.pop(0)
-                r_list.pop(0)
+            s_y = np.sum(direction * y)  # noqa
+            if np.isfinite(s_y) and s_y > np.finfo(float).tiny:
+                s_list.append(direction)  # noqa
+                y_list.append(y)
+                r_list.append(1. / s_y)
+                if len(s_list) > m:
+                    s_list.pop(0)
+                    y_list.pop(0)
+                    r_list.pop(0)
         G_old = G  # noqa
         # Flush the memory if there is a sign change.
         if extended and sign_change:
