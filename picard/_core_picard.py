@@ -132,14 +132,16 @@ def core_picard(X, density=Tanh(), ortho=False, extended=False, m=7,
             break
         # Update the memory
         if n > 0:
-            s_list.append(direction)  # noqa
             y = G - G_old  # noqa
-            y_list.append(y)
-            r_list.append(1. / (np.sum(direction * y)))  # noqa
-            if len(s_list) > m:
-                s_list.pop(0)
-                y_list.pop(0)
-                r_list.pop(0)
+            s_y = np.sum(direction * y)  # noqa
+            if np.isfinite(s_y) and s_y > np.finfo(float).tiny:
+                s_list.append(direction)  # noqa
+                y_list.append(y)
+                r_list.append(1. / s_y)
+                if len(s_list) > m:
+                    s_list.pop(0)
+                    y_list.pop(0)
+                    r_list.pop(0)
         G_old = G  # noqa
         # Flush the memory if there is a sign change.
         if extended and sign_change:
@@ -155,9 +157,11 @@ def core_picard(X, density=Tanh(), ortho=False, extended=False, m=7,
         if not converged:
             direction = -G
             s_list, y_list, r_list = [], [], []
-            _, new_Y, new_W, new_loss, direction =\
+            converged, new_Y, new_W, new_loss, direction =\
                 _line_search(Y, W, density, direction, signs, current_loss,
-                             10, False, ortho, extended)
+                             ls_tries, False, ortho, extended)
+            if not converged:
+                break
         Y = new_Y
         W = new_W
         if covariance is not None:
@@ -213,7 +217,7 @@ def _line_search(Y, W, density, direction, signs, current_loss, ls_tries,
     else:
         if verbose:
             print('line search failed, falling back to gradient')
-        return False, Y_new, W_new, new_loss, alpha * direction
+        return False, Y, W, current_loss, np.zeros_like(direction)
 
 
 def _l_bfgs_direction(G, h, h_off, s_list, y_list, r_list, ortho):
@@ -242,9 +246,14 @@ def _regularize_hessian(h, h_off, lambda_min):
     np.fill_diagonal(problematic_locs, False)
     i_pb, j_pb = np.where(problematic_locs)
     h[i_pb, j_pb] += lambda_min - eigenvalues[i_pb, j_pb]
+    # Regularize 1x1 diagonal entries: h[i, i] + h_off[i] >= lambda_min
+    np.fill_diagonal(h, np.maximum(np.diag(h), lambda_min - h_off))
     return h
 
 
 def _solve_hessian(h, h_off, G):
     det = h * h.T - h_off[:, None] * h_off[None, :]
-    return (h.T * G - h_off[:, None] * G.T) / det
+    np.fill_diagonal(det, 1.)
+    out = (h.T * G - h_off[:, None] * G.T) / det
+    np.fill_diagonal(out, np.diag(G) / (np.diag(h) + h_off))
+    return out

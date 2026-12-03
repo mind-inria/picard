@@ -376,6 +376,76 @@ def test_extended_iter0_loss(monkeypatch):
         assert new_loss < true_loss
 
 
+def test_hessian_diagonal_regularization_and_solve():
+    """Test diagonal regularization and singularity-free _solve_hessian."""
+    from picard._core_picard import _regularize_hessian, _solve_hessian
+
+    h = np.array([[1.0, 2.0], [2.0, -1.5]])
+    h_off = np.ones(2)
+    lambda_min = 0.01
+    G = np.array([[0.5, 0.1], [0.2, 0.5]])
+
+    h_reg = _regularize_hessian(h.copy(), h_off, lambda_min)
+    assert_allclose(np.diag(h_reg) + h_off, [2.0, lambda_min])
+
+    with np.errstate(divide='raise', invalid='raise'):
+        out = _solve_hessian(h_reg, h_off, G)
+
+    assert np.all(np.isfinite(out))
+    assert_allclose(out[0, 0], G[0, 0] / 2.0)
+    assert_allclose(out[1, 1], G[1, 1] / lambda_min)
+    # Off-diagonal 2x2 block solves [[2, 1], [1, 2]] @ [x, y] = [0.1, 0.2]
+    assert_allclose(out[0, 1], (2.0 * 0.1 - 0.2) / 3.0)
+    assert_allclose(out[1, 0], (2.0 * 0.2 - 0.1) / 3.0)
+
+
+def test_line_search_fallback_failure():
+    """Test that failed line search preserves state and does not corrupt W."""
+    from picard._core_picard import _line_search, _loss, core_picard
+
+    N, T = 3, 50
+    rng = np.random.RandomState(0)
+    Y = rng.randn(N, T)
+    W = np.eye(N)
+    density = Tanh()
+    signs = np.ones(N)
+    init_loss = _loss(Y, W, density, signs, False, False)
+
+    # ls_tries=0 should not raise UnboundLocalError and should keep state
+    converged, Y_ret, W_ret, loss_ret, step = _line_search(
+        Y, W, density, np.eye(N), signs, init_loss, 0, False, False, False
+    )
+    assert not converged
+    assert_allclose(Y_ret, Y)
+    assert_allclose(W_ret, W)
+    assert loss_ret == init_loss
+    assert_allclose(step, 0)
+
+    # When even the gradient fallback fails, core_picard keeps the valid state
+    class SteepDensity:
+        def log_lik(self, y):
+            return np.exp(y ** 2)
+
+        def score_and_der(self, y):
+            e = np.exp(y ** 2)
+            return 2 * y * e, (2 + 4 * y ** 2) * e
+
+    Y_steep = rng.randn(N, T) * 5.0
+    steep = SteepDensity()
+    init_steep_loss = _loss(Y_steep, np.eye(N), steep, signs, False, False)
+    Y_out, W_out, infos = core_picard(
+        Y_steep, density=steep, ortho=False, extended=False,
+        max_iter=5, ls_tries=2
+    )
+    assert not infos['converged']
+    assert np.all(np.isfinite(W_out))
+    assert np.all(np.isfinite(Y_out))
+    final_loss = _loss(Y_out, W_out, steep, signs, False, False)
+    assert np.isfinite(final_loss)
+    assert final_loss <= init_steep_loss
+    assert_allclose(Y_out, np.dot(W_out, Y_steep))
+
+
 def test_amari_distance():
     p = 3
     rng = np.random.RandomState(0)
@@ -386,3 +456,33 @@ def test_amari_distance():
     W = W[perm]
     W *= scale[:, None]
     assert amari_distance(W, A) < 1e-6
+
+
+def test_lbfgs_curvature_guard(monkeypatch):
+    """Test that L-BFGS skips memory updates when s^T y <= 0."""
+    from picard import _core_picard
+
+    # Zero input produces G = -I on every iteration, so y = G - G_old = 0
+    X_zero = np.zeros((3, 50))
+    with np.errstate(divide='raise', invalid='raise'):
+        Y_out, W_out, _ = _core_picard.core_picard(
+            X_zero, ortho=False, extended=False, max_iter=3
+        )
+    assert np.all(np.isfinite(W_out))
+    assert np.all(np.isfinite(Y_out))
+
+    # Also verify non-positive curvature pairs are never stored in r_list
+    recorded_r = []
+    orig_lbfgs = _core_picard._l_bfgs_direction
+
+    def wrapped_lbfgs(G, h, h_off, s_list, y_list, r_list, ortho):
+        recorded_r.extend(r_list)
+        return orig_lbfgs(G, h, h_off, s_list, y_list, r_list, ortho)
+
+    monkeypatch.setattr(_core_picard, "_l_bfgs_direction", wrapped_lbfgs)
+    rng = np.random.RandomState(0)
+    X = rng.randn(4, 500)
+    _core_picard.core_picard(
+        X, density=Exp(params={"alpha": 1.0}), ortho=False, max_iter=15
+    )
+    assert all(np.isfinite(r) and r > 0 for r in recorded_r)

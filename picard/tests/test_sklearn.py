@@ -95,7 +95,7 @@ def test_picard_errors():
 
 def test_picard_fastica_fun_parameter_constraints():
     """Test that the 'fun' parameter constraints have been updated to include
-    'tanh', 'exp', 'cube', and callable.
+    'tanh', 'exp', 'cube', and custom density objects.
     This test ensures that the modifications made to the Picard class to
     update the parameter constraints for 'fun' do not inadvertently affect
     the FastICA class from scikit-learn.
@@ -103,6 +103,30 @@ def test_picard_fastica_fun_parameter_constraints():
     picard = Picard()
     fast_ica = FastICA()
     assert picard._parameter_constraints != fast_ica._parameter_constraints
+
+
+def test_picard_custom_density():
+    from sklearn.utils._param_validation import InvalidParameterError
+    from picard.densities import Tanh
+
+    class CustomDensity:
+        def log_lik(self, Y):
+            return Y ** 2 / 2 + np.log(np.cosh(Y))
+
+        def score_and_der(self, Y):
+            tanhY = np.tanh(Y)
+            return Y + tanhY, 2 - tanhY ** 2
+
+    rng = np.random.RandomState(0)
+    X = rng.randn(100, 4)
+
+    for density in [Tanh(params={"alpha": 0.5}), CustomDensity()]:
+        ica = Picard(fun=density, ortho=False, random_state=0)
+        S = ica.fit_transform(X)
+        assert S.shape == X.shape
+
+    with pytest.raises(InvalidParameterError):
+        Picard(fun=lambda x: x, random_state=0).fit(X)
 
 
 def test_picard_whiten_param():

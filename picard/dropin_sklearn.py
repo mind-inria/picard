@@ -10,7 +10,7 @@ from scipy import linalg
 from sklearn.decomposition import FastICA
 from sklearn.utils import check_random_state, as_float_array
 from sklearn.utils.validation import FLOAT_DTYPES
-from sklearn.utils._param_validation import StrOptions
+from sklearn.utils._param_validation import HasMethods, StrOptions
 
 try:
     # Available since scikit-learn@1.6.
@@ -109,7 +109,7 @@ class Picard(FastICA):
         _parameter_constraints = self._parameter_constraints.copy()
         _parameter_constraints["fun"] = [
             StrOptions({"tanh", "exp", "cube"}),
-            callable,
+            HasMethods(["log_lik", "score_and_der"]),
         ]
         _parameter_constraints["whiten"] = [
             "boolean",
