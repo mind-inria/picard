@@ -155,9 +155,11 @@ def core_picard(X, density=Tanh(), ortho=False, extended=False, m=7,
         if not converged:
             direction = -G
             s_list, y_list, r_list = [], [], []
-            _, new_Y, new_W, new_loss, direction =\
+            converged, new_Y, new_W, new_loss, direction =\
                 _line_search(Y, W, density, direction, signs, current_loss,
-                             10, False, ortho, extended)
+                             ls_tries, False, ortho, extended)
+            if not converged:
+                break
         Y = new_Y
         W = new_W
         if covariance is not None:
@@ -213,7 +215,7 @@ def _line_search(Y, W, density, direction, signs, current_loss, ls_tries,
     else:
         if verbose:
             print('line search failed, falling back to gradient')
-        return False, Y_new, W_new, new_loss, alpha * direction
+        return False, Y, W, current_loss, np.zeros_like(direction)
 
 
 def _l_bfgs_direction(G, h, h_off, s_list, y_list, r_list, ortho):
