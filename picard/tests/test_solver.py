@@ -155,6 +155,33 @@ def test_extended():
     assert_allclose(WA, np.eye(N), rtol=0, atol=1e-1, err_msg=err_msg)
 
 
+def test_extended_non_orthogonal_w_init():
+    N, T = 4, 2000
+    n = N // 2
+    rng = np.random.RandomState(42)
+    S = np.concatenate(
+        (rng.laplace(size=(n, T)), rng.uniform(low=-1, high=1, size=(n, T))),
+        axis=0,
+    )
+    A = rng.randn(N, N)
+    X = np.dot(A, S)
+    w_init = rng.randn(N, N) * 2.0
+    with warnings.catch_warnings(record=True) as w:
+        warnings.simplefilter("always")
+        K, W, Y = picard(
+            X, ortho=False, extended=True, whiten=True, w_init=w_init
+        )
+        assert len(w) == 0
+    psiY, psidY = Tanh().score_and_der(Y)
+    G = np.inner(psiY, Y) / float(T)
+    C = np.dot(Y, Y.T) / float(T)
+    signs = np.sign(np.mean(psidY, axis=1) * np.diag(C) - np.diag(G))
+    G_true = G * signs[:, None] + C - np.eye(N)
+    assert_allclose(G_true, np.zeros((N, N)), atol=1e-6)
+    WA = permute(W.dot(K).dot(A))
+    assert_allclose(WA, np.eye(N), rtol=0, atol=1e-1)
+
+
 def test_shift():
     N, T = 5, 1000
     rng = np.random.RandomState(42)
