@@ -297,6 +297,45 @@ def test_line_search_overflow():
     assert not converged
 
 
+def test_extended_iter0_loss(monkeypatch):
+    """Test that iteration 0 in extended mode uses true signs for loss."""
+    from picard import _core_picard
+
+    N, T = 4, 2000
+    rng = np.random.RandomState(0)
+    S = rng.uniform(-np.sqrt(3), np.sqrt(3), size=(N, T))
+    A = rng.randn(N, N)
+    X = A @ S
+    X -= X.mean(axis=1, keepdims=True)
+    u, d, _ = np.linalg.svd(X, full_matrices=False)
+    X_white = ((u / d).T * np.sqrt(T)) @ X
+
+    density = Tanh()
+    orig_ls = _core_picard._line_search
+    for ortho in [True, False]:
+        seen = []
+
+        def wrapped_ls(Y, W, dens, direction, signs, current_loss, *args):
+            true_loss = _core_picard._loss(
+                Y, W, dens, signs, ortho, extended=True
+            )
+            seen.append((current_loss, true_loss, signs.copy()))
+            return orig_ls(Y, W, dens, direction, signs, current_loss, *args)
+
+        monkeypatch.setattr(_core_picard, "_line_search", wrapped_ls)
+        Y_out, W_out, infos = _core_picard.core_picard(
+            X_white, density=density, ortho=ortho, extended=True, max_iter=1
+        )
+        assert len(seen) >= 1
+        passed_loss, true_loss, signs = seen[0]
+        assert np.any(signs < 0)
+        assert passed_loss is None or np.isclose(passed_loss, true_loss)
+        new_loss = _core_picard._loss(
+            Y_out, W_out, density, signs, ortho, extended=True
+        )
+        assert new_loss < true_loss
+
+
 def test_amari_distance():
     p = 3
     rng = np.random.RandomState(0)
