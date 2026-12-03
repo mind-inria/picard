@@ -155,6 +155,33 @@ def test_extended():
     assert_allclose(WA, np.eye(N), rtol=0, atol=1e-1, err_msg=err_msg)
 
 
+def test_extended_non_orthogonal_w_init():
+    N, T = 4, 2000
+    n = N // 2
+    rng = np.random.RandomState(42)
+    S = np.concatenate(
+        (rng.laplace(size=(n, T)), rng.uniform(low=-1, high=1, size=(n, T))),
+        axis=0,
+    )
+    A = rng.randn(N, N)
+    X = np.dot(A, S)
+    w_init = rng.randn(N, N) * 2.0
+    with warnings.catch_warnings(record=True) as w:
+        warnings.simplefilter("always")
+        K, W, Y = picard(
+            X, ortho=False, extended=True, whiten=True, w_init=w_init
+        )
+        assert len(w) == 0
+    psiY, psidY = Tanh().score_and_der(Y)
+    G = np.inner(psiY, Y) / float(T)
+    C = np.dot(Y, Y.T) / float(T)
+    signs = np.sign(np.mean(psidY, axis=1) * np.diag(C) - np.diag(G))
+    G_true = G * signs[:, None] + C - np.eye(N)
+    assert_allclose(G_true, np.zeros((N, N)), atol=1e-6)
+    WA = permute(W.dot(K).dot(A))
+    assert_allclose(WA, np.eye(N), rtol=0, atol=1e-1)
+
+
 def test_shift():
     N, T = 5, 1000
     rng = np.random.RandomState(42)
@@ -177,7 +204,20 @@ def test_shift():
         return_X_mean=True,
         random_state=rng,
     )
+    assert X_mean.shape == (N,)
     assert_allclose(X_mean, 0)
+    _, W, Y, X_mean, _ = picard(
+        X,
+        ortho=False,
+        whiten=False,
+        centering=False,
+        return_X_mean=True,
+        return_n_iter=True,
+        random_state=rng,
+    )
+    assert X_mean.shape == (N,)
+    assert_allclose(X_mean, 0)
+    assert_allclose(Y, np.dot(W, X - X_mean[:, None]), atol=1e-7)
 
 
 def test_picardo():
@@ -295,6 +335,45 @@ def test_line_search_overflow():
             Y, W, density, direction, signs, None, 10, False, True, False
         )
     assert not converged
+
+
+def test_extended_iter0_loss(monkeypatch):
+    """Test that iteration 0 in extended mode uses true signs for loss."""
+    from picard import _core_picard
+
+    N, T = 4, 2000
+    rng = np.random.RandomState(0)
+    S = rng.uniform(-np.sqrt(3), np.sqrt(3), size=(N, T))
+    A = rng.randn(N, N)
+    X = A @ S
+    X -= X.mean(axis=1, keepdims=True)
+    u, d, _ = np.linalg.svd(X, full_matrices=False)
+    X_white = ((u / d).T * np.sqrt(T)) @ X
+
+    density = Tanh()
+    orig_ls = _core_picard._line_search
+    for ortho in [True, False]:
+        seen = []
+
+        def wrapped_ls(Y, W, dens, direction, signs, current_loss, *args):
+            true_loss = _core_picard._loss(
+                Y, W, dens, signs, ortho, extended=True
+            )
+            seen.append((current_loss, true_loss, signs.copy()))
+            return orig_ls(Y, W, dens, direction, signs, current_loss, *args)
+
+        monkeypatch.setattr(_core_picard, "_line_search", wrapped_ls)
+        Y_out, W_out, infos = _core_picard.core_picard(
+            X_white, density=density, ortho=ortho, extended=True, max_iter=1
+        )
+        assert len(seen) >= 1
+        passed_loss, true_loss, signs = seen[0]
+        assert np.any(signs < 0)
+        assert passed_loss is None or np.isclose(passed_loss, true_loss)
+        new_loss = _core_picard._loss(
+            Y_out, W_out, density, signs, ortho, extended=True
+        )
+        assert new_loss < true_loss
 
 
 def test_amari_distance():
