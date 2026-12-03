@@ -399,6 +399,53 @@ def test_hessian_diagonal_regularization_and_solve():
     assert_allclose(out[1, 0], (2.0 * 0.2 - 0.1) / 3.0)
 
 
+def test_line_search_fallback_failure():
+    """Test that failed line search preserves state and does not corrupt W."""
+    from picard._core_picard import _line_search, _loss, core_picard
+
+    N, T = 3, 50
+    rng = np.random.RandomState(0)
+    Y = rng.randn(N, T)
+    W = np.eye(N)
+    density = Tanh()
+    signs = np.ones(N)
+    init_loss = _loss(Y, W, density, signs, False, False)
+
+    # ls_tries=0 should not raise UnboundLocalError and should keep state
+    converged, Y_ret, W_ret, loss_ret, step = _line_search(
+        Y, W, density, np.eye(N), signs, init_loss, 0, False, False, False
+    )
+    assert not converged
+    assert_allclose(Y_ret, Y)
+    assert_allclose(W_ret, W)
+    assert loss_ret == init_loss
+    assert_allclose(step, 0)
+
+    # When even the gradient fallback fails, core_picard keeps the valid state
+    class SteepDensity:
+        def log_lik(self, y):
+            return np.exp(y ** 2)
+
+        def score_and_der(self, y):
+            e = np.exp(y ** 2)
+            return 2 * y * e, (2 + 4 * y ** 2) * e
+
+    Y_steep = rng.randn(N, T) * 5.0
+    steep = SteepDensity()
+    init_steep_loss = _loss(Y_steep, np.eye(N), steep, signs, False, False)
+    Y_out, W_out, infos = core_picard(
+        Y_steep, density=steep, ortho=False, extended=False,
+        max_iter=5, ls_tries=2
+    )
+    assert not infos['converged']
+    assert np.all(np.isfinite(W_out))
+    assert np.all(np.isfinite(Y_out))
+    final_loss = _loss(Y_out, W_out, steep, signs, False, False)
+    assert np.isfinite(final_loss)
+    assert final_loss <= init_steep_loss
+    assert_allclose(Y_out, np.dot(W_out, Y_steep))
+
+
 def test_amari_distance():
     p = 3
     rng = np.random.RandomState(0)
