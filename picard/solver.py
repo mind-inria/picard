@@ -182,11 +182,9 @@ def picard(X, fun='tanh', n_components=None, ortho=True, extended=None,
                 K[i] = -K[i]  # invert the sign of the i-th row of the matrix K
 
         X1 = np.dot(K, X1)
-        covariance = np.eye(n_components)  # For extended
     else:
         # X must be casted to floats to avoid typing issues with numpy 2.0
         X1 = X1.astype('float')
-        covariance = None  # For extended
 
     # Initialize
     if w_init is None:
@@ -195,7 +193,7 @@ def picard(X, fun='tanh', n_components=None, ortho=True, extended=None,
         # decorrelate w_init to make it white
         w_init = _sym_decorrelation(w_init)
     else:
-        w_init = np.asarray(w_init)
+        w_init = np.asarray(w_init, dtype=X1.dtype)
         if w_init.shape != (n_components, n_components):
             raise ValueError('w_init has invalid shape -- should be %(shape)s'
                              % {'shape': (n_components, n_components)})
@@ -204,6 +202,10 @@ def picard(X, fun='tanh', n_components=None, ortho=True, extended=None,
         w_init = _ica_par(X1, fun, fastica_it, w_init, verbose)
 
     X1 = np.dot(w_init, X1)
+    if whiten:
+        covariance = np.dot(w_init, w_init.T)  # For extended
+    else:
+        covariance = None  # For extended
     kwargs = {'density': fun, 'm': m, 'max_iter': max_iter, 'tol': tol,
               'lambda_min': lambda_min, 'ls_tries': ls_tries,
               'verbose': verbose, 'ortho': ortho, 'extended': extended,
@@ -231,9 +233,9 @@ def picard(X, fun='tanh', n_components=None, ortho=True, extended=None,
                 return K, W, Y, X_mean
         else:
             if return_n_iter:
-                return K, W, Y, np.zeros(p), n_iter
+                return K, W, Y, np.zeros(n), n_iter
             else:
-                return K, W, Y, np.zeros(p)
+                return K, W, Y, np.zeros(n)
     else:
         if return_n_iter:
             return K, W, Y, n_iter
