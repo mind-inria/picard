@@ -376,6 +376,41 @@ def test_extended_iter0_loss(monkeypatch):
         assert new_loss < true_loss
 
 
+def test_hessian_diagonal_regularization_and_solve():
+    """Test diagonal regularization and singularity-free _solve_hessian."""
+    from picard._core_picard import _regularize_hessian, _solve_hessian
+
+    h = np.array([[1.0, 2.0], [2.0, -1.5]])
+    h_off = np.ones(2)
+    lambda_min = 0.01
+    G = np.array([[0.5, 0.1], [0.2, 0.5]])
+
+    h_reg = _regularize_hessian(h.copy(), h_off, lambda_min)
+    assert_allclose(np.diag(h_reg) + h_off, [2.0, lambda_min])
+
+    with np.errstate(divide='raise', invalid='raise'):
+        out = _solve_hessian(h_reg, h_off, G)
+
+    assert np.all(np.isfinite(out))
+    assert_allclose(out[0, 0], G[0, 0] / 2.0)
+    assert_allclose(out[1, 1], G[1, 1] / lambda_min)
+    # Off-diagonal 2x2 block solves [[2, 1], [1, 2]] @ [x, y] = [0.1, 0.2]
+    assert_allclose(out[0, 1], (2.0 * 0.1 - 0.2) / 3.0)
+    assert_allclose(out[1, 0], (2.0 * 0.2 - 0.1) / 3.0)
+
+
+def test_amari_distance():
+    p = 3
+    rng = np.random.RandomState(0)
+    A = rng.randn(p, p)
+    W = np.linalg.pinv(A)
+    scale = rng.randn(p)
+    perm = np.argsort(rng.randn(p))
+    W = W[perm]
+    W *= scale[:, None]
+    assert amari_distance(W, A) < 1e-6
+
+
 def test_lbfgs_curvature_guard(monkeypatch):
     """Test that L-BFGS skips memory updates when s^T y <= 0."""
     from picard import _core_picard
@@ -404,15 +439,3 @@ def test_lbfgs_curvature_guard(monkeypatch):
         X, density=Exp(params={"alpha": 1.0}), ortho=False, max_iter=15
     )
     assert all(np.isfinite(r) and r > 0 for r in recorded_r)
-
-
-def test_amari_distance():
-    p = 3
-    rng = np.random.RandomState(0)
-    A = rng.randn(p, p)
-    W = np.linalg.pinv(A)
-    scale = rng.randn(p)
-    perm = np.argsort(rng.randn(p))
-    W = W[perm]
-    W *= scale[:, None]
-    assert amari_distance(W, A) < 1e-6
