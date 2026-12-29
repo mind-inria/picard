@@ -1,7 +1,7 @@
 function [K, W, Y] = picard_python_port(X, varargin)
 % PICARD_PYTHON_PORT  Faithful MATLAB port of Python picard solver.
 %
-% Replicates Python's picard v0.8.2 solver.py + _core_picard.py exactly:
+% Replicates Python's picard v0.8.3 solver.py + _core_picard.py exactly:
 %   - Centering: subtract row means
 %   - Whitening: SVD on data (not covariance), K = (u/d)' * sqrt(T)
 %   - Core loop: L-BFGS with Tanh density (alpha=1)
@@ -87,7 +87,6 @@ for row = 1:size(K, 1)
     end
 end
 X = K * X;
-covariance = eye(n_comp);  % For extended (solver.py line 185)
 
 % --- Step 3: Initialize w_init (solver.py lines 192-201) ---
 if ischar(opt.w_init)
@@ -107,6 +106,7 @@ else
     end
 end
 X = w_init * X;
+covariance = w_init * w_init';  % of the whitened data after w_init, for extended
 
 % --- Step 4: Core Picard (_core_picard.py) ---
 % Tanh density with alpha=1: score=tanh(Y), der=1-tanh(Y)^2
@@ -117,12 +117,12 @@ s_list = {};
 y_list = {};
 r_list = {};
 signs = ones(n_comp, 1);
-current_loss = compute_loss(Y, W_algo, signs, opt.ortho, opt.extended);
+current_loss = NaN;  % None in Python: computed in the line search, with the actual signs
 G_old = [];
 sign_change = false;
 
 if opt.extended
-    C = covariance;  % already eye(n_comp)
+    C = covariance;
 end
 
 for n_iter = 1:opt.max_iter
@@ -188,14 +188,17 @@ for n_iter = 1:opt.max_iter
 
     % Update L-BFGS memory (_core_picard.py lines 133-141)
     if n_iter > 1
-        s_list{end+1} = direction;
         y_diff = G - G_old;
-        y_list{end+1} = y_diff;
-        r_list{end+1} = 1.0 / sum(sum(direction .* y_diff));
-        if length(s_list) > opt.m
-            s_list = s_list(2:end);
-            y_list = y_list(2:end);
-            r_list = r_list(2:end);
+        s_y = sum(sum(direction .* y_diff));
+        if isfinite(s_y) && s_y > realmin  % skip updates without positive curvature
+            s_list{end+1} = direction;
+            y_list{end+1} = y_diff;
+            r_list{end+1} = 1.0 / s_y;
+            if length(s_list) > opt.m
+                s_list = s_list(2:end);
+                y_list = y_list(2:end);
+                r_list = r_list(2:end);
+            end
         end
     end
     G_old = G;
@@ -221,9 +224,12 @@ for n_iter = 1:opt.max_iter
         s_list = {};
         y_list = {};
         r_list = {};
-        [~, new_Y, new_W, new_loss, direction] = ...
+        [converged, new_Y, new_W, new_loss, direction] = ...
             line_search_fn(Y, W_algo, direction, signs, current_loss, ...
-                           10, false, opt.ortho, opt.extended);
+                           opt.ls_tries, false, opt.ortho, opt.extended);
+        if ~converged
+            break  % no step decreases the loss: keep the last accepted Y and W
+        end
     end
 
     Y = new_Y;
@@ -253,7 +259,8 @@ function loss_val = compute_loss(Y, W, signs, ortho, extended)
     if ortho
         loss_val = 0;
     else
-        loss_val = -log(abs(det(W)));
+        [~, U, ~] = lu(W);  % log|det(W)|; det(W) overflows for many channels (#77)
+        loss_val = -sum(log(abs(diag(U))));
     end
     % Tanh log_lik: |y| + log1p(exp(-2|y|))
     for k = 1:N
@@ -278,13 +285,18 @@ function h = regularize_hessian(h, h_off, lambda_min)
         h(i_pb(idx), j_pb(idx)) = h(i_pb(idx), j_pb(idx)) + ...
             lambda_min - eigenvalues(i_pb(idx), j_pb(idx));
     end
+    % 1x1 diagonal entries: h(i, i) + h_off(i) >= lambda_min
+    h(1:(N+1):N*N) = max(diag(h), lambda_min - h_off);
 end
 
 
 function out = solve_hessian(h, h_off, G)
     % _core_picard.py _solve_hessian (non-ortho only)
     det_val = h .* h' - (h_off * h_off');
+    N = size(h, 1);
+    det_val(1:(N+1):N*N) = 1;
     out = (h' .* G - (h_off * ones(1, size(G, 2))) .* G') ./ det_val;
+    out(1:(N+1):N*N) = diag(G) ./ (diag(h) + h_off);
 end
 
 
@@ -321,7 +333,7 @@ end
 function [converged, Y_new, W_new, new_loss, rel_step] = ...
         line_search_fn(Y, W, direction, signs, current_loss, ...
                        ls_tries, verbose, ortho, extended)
-    % _core_picard.py _line_search (v0.8.2)
+    % _core_picard.py _line_search
     N = size(W, 1);
     alpha = 1.0;
     if isnan(current_loss)
@@ -346,8 +358,11 @@ function [converged, Y_new, W_new, new_loss, rel_step] = ...
     if verbose
         fprintf('line search failed, falling back to gradient.\n');
     end
-    converged = false;
-    rel_step = alpha * direction;
+    converged = false;  % the rejected step is not applied
+    Y_new = Y;
+    W_new = W;
+    new_loss = current_loss;
+    rel_step = zeros(size(direction));
 end
 
 
