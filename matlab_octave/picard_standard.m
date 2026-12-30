@@ -119,7 +119,12 @@ for n_top = 1:maxiter
         s_list = {};
         y_list = {};
         r_list = {};
-        [tmp, new_Y, new_W, new_loss, direction] = line_search(Y, W, direction, current_loss, 10, false);
+        [converged, new_Y, new_W, new_loss, direction] = line_search(Y, W, direction, current_loss, 10, false);
+        if ~converged
+            % none of the steps tried decreases the loss: keep the last accepted Y and W
+            warning('Picard stopped at iteration %d without converging: no step tried decreased the loss. Gradient norm: %.4g. Requested tolerance: %.4g.', n_top, G_norm, tol);
+            break
+        end
     end
     Y = new_Y;
     W = new_W;
@@ -134,7 +139,10 @@ function [loss_val] = loss(Y, W)
     % Computes the loss function for Y, W
     %
     N = size(Y, 1);
-    loss_val = - log(det(W));
+    % The likelihood contains log|det(W)|: the sign of det(W) is irrelevant.
+    % Computed from LU because det(W) can overflow, or underflow to 0 (#77).
+    [~, U, ~] = lu(W);
+    loss_val = - sum(log(abs(diag(U))));
     if strcmp(distribution, 'logistic')
         for n=1:N
             y = Y(n, :);
