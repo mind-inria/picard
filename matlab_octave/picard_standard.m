@@ -134,7 +134,10 @@ function [loss_val] = loss(Y, W)
     % Computes the loss function for Y, W
     %
     N = size(Y, 1);
-    loss_val = - log(det(W));
+    % The likelihood contains log|det(W)|: the sign of det(W) is irrelevant.
+    % Computed from LU because det(W) can overflow, or underflow to 0 (#77).
+    [~, U, ~] = lu(W);
+    loss_val = - sum(log(abs(diag(U))));
     if strcmp(distribution, 'logistic')
         for n=1:N
             y = Y(n, :);
