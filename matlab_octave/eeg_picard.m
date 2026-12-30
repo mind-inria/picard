@@ -8,13 +8,13 @@ function EEG = eeg_picard(EEG, varargin)
 %
 % Options (names are not case-sensitive):
 %   'mode'    - 'standard' (default) or 'ortho' (Picard-O), same as 'ortho' false/true
-%   'pca'     - number of components, same as 'n_components' (default, 0 or []: all)
+%   'pca'     - number of components, same as 'n_components' (default or 0: all)
 %   'maxiter' - maximal number of iterations, same as 'max_iter' (default: 512)
 %   'w_init'  - 'identity' (default), 'random' (the start used by the PICARD 2.0
 %               plugin) or a matrix
 %   'ortho', 'extended', 'n_components', 'max_iter', 'tol', 'm', 'lambda_min',
 %   'ls_tries', 'centering', 'verbose' - see picard_python_port
-%   [] gives the default value of these options.
+%   Except for 'mode', [] gives the default value of these options.
 %
 % Accepted for compatibility, without effect: 'python_defaults' true,
 % 'whiten' true, 'distribution' 'logcosh', 'renormalization' 'pythonlike'.
@@ -39,15 +39,17 @@ for i = 1:2:length(varargin)
             value = strcmp(value, 'ortho');
         case 'pca'
             param = 'n_components';
-            if isequal(value, 0), value = []; end  % all components, as in runica
         case 'maxiter'
             param = 'max_iter';
     end
     switch param
         case {'ortho', 'extended', 'n_components', 'w_init', 'max_iter', 'tol', ...
               'm', 'lambda_min', 'ls_tries', 'centering', 'verbose'}
-            if strcmp(param, 'n_components') && any(value < 1)
-                error('The number of components must be positive');
+            if strcmp(param, 'n_components')
+                if isequal(value, 0), value = []; end  % all components
+                if any(value < 1 | value > size(EEG.data, 1))
+                    error('The number of components must be between 1 and the number of channels');
+                end
             end
             if ~isempty(value)
                 options = [options, {param, value}];

@@ -51,7 +51,7 @@ for i = 1:size(others, 1)
 end
 
 % default values
-defaults = {'pca', 0; 'pca', []; 'maxiter', []; 'w_init', []};
+defaults = {'pca', 0; 'n_components', 0; 'pca', []; 'maxiter', []; 'w_init', []};
 for i = 1:size(defaults, 1)
     out = run_ica(defaults{i, :});
     assert(isequal(out.icaweights, standard.icaweights), '%s: not the default', defaults{i, 1});
@@ -74,7 +74,8 @@ end
 
 % errors: options, and what the message must contain
 wrong = {{'mode', 'other'}, 'Wrong ICA mode'; {'python_defaults', false}, 'picard.m'; ...
-         {'whiten', false}, 'picard.m'; {'whiten', 'off'}, 'picard.m'; {'pca', -1}, 'positive'; ...
+         {'whiten', false}, 'picard.m'; {'whiten', 'off'}, 'picard.m'; {'pca', -1}, 'between 1 and'; ...
+         {'pca', 7}, 'between 1 and'; ...
          {'max_iterations', 3}, 'unknown'; {'maxiter'}, 'even number'};
 for i = 1:size(wrong, 1)
     message = '';
