@@ -8,10 +8,13 @@ function EEG = eeg_picard(EEG, varargin)
 %
 % Options (names are not case-sensitive):
 %   'mode'    - 'standard' (default) or 'ortho' (Picard-O), same as 'ortho' false/true
-%   'pca'     - number of components, same as 'n_components' (default: all)
+%   'pca'     - number of components, same as 'n_components' (default, 0 or []: all)
 %   'maxiter' - maximal number of iterations, same as 'max_iter' (default: 512)
-%   'ortho', 'extended', 'n_components', 'w_init', 'max_iter', 'tol', 'm',
-%   'lambda_min', 'ls_tries', 'centering', 'verbose' - see picard_python_port
+%   'w_init'  - 'identity' (default), 'random' (the start used by the PICARD 2.0
+%               plugin) or a matrix
+%   'ortho', 'extended', 'n_components', 'max_iter', 'tol', 'm', 'lambda_min',
+%   'ls_tries', 'centering', 'verbose' - see picard_python_port
+%   [] gives the default value of these options.
 %
 % Accepted for compatibility, without effect: 'python_defaults' true,
 % 'whiten' true, 'distribution' 'logcosh', 'renormalization' 'pythonlike'.
@@ -26,22 +29,32 @@ options = {};
 for i = 1:2:length(varargin)
     param = lower(varargin{i});
     value = varargin{i + 1};
+    % names of picard.m that picard_python_port calls differently
     switch param
         case 'mode'
             if ~any(strcmp(value, {'standard', 'ortho'}))
                 error('Wrong ICA mode: ''mode'' must be ''standard'' or ''ortho''');
             end
-            options = [options, {'ortho', strcmp(value, 'ortho')}];
+            param = 'ortho';
+            value = strcmp(value, 'ortho');
         case 'pca'
-            options = [options, {'n_components', value}];
+            param = 'n_components';
+            if isequal(value, 0), value = []; end  % all components, as in runica
         case 'maxiter'
-            options = [options, {'max_iter', value}];
+            param = 'max_iter';
+    end
+    switch param
         case {'ortho', 'extended', 'n_components', 'w_init', 'max_iter', 'tol', ...
               'm', 'lambda_min', 'ls_tries', 'centering', 'verbose'}
-            options = [options, {param, value}];
+            if strcmp(param, 'n_components') && any(value < 1)
+                error('The number of components must be positive');
+            end
+            if ~isempty(value)
+                options = [options, {param, value}];
+            end
         case {'python_defaults', 'whiten'}
-            if ~value
-                error('eeg_picard does not support ''%s'' false: use picard.m', param);
+            if ~isequal(value, true)
+                error('eeg_picard supports only true for ''%s'': use picard.m', param);
             end
         case 'distribution'
             warn_if_ignored(param, value, 'logcosh');

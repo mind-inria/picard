@@ -27,7 +27,9 @@ assert(isequal(out.icaweights, W * K));
 for name = {'pca', 'PCA', 'n_components'}
     out = run_ica(name{1}, 4);
     assert(isequal(out.icaweights, W * K), '%s did not give 4 components', name{1});
-    assert(isequal(size(out.icaact), [4 T]) && isequal(size(out.icawinv), [6 4]));
+    assert(isequal(out.icachansind, 1:6) && isequal(size(out.icaact), [4 T]));
+    assert(isequal(out.icaact, out.icaweights * out.icasphere * EEG.data));
+    assert(max(max(abs(out.icaweights * out.icawinv - eye(4)))) < 1e-10);
 end
 
 % maxiter
@@ -36,6 +38,23 @@ assert(~isequal(standard.icaweights, W * K));
 for name = {'maxiter', 'max_iter'}
     out = run_ica(name{1}, 3);
     assert(isequal(out.icaweights, W * K), '%s had no effect', name{1});
+end
+
+% other options of picard_python_port
+others = {'extended', true; 'w_init', 'random'; 'w_init', 2 * eye(6); 'tol', 1e-2; 'm', 1; ...
+          'lambda_min', 1; 'ls_tries', 1; 'centering', false};
+for i = 1:size(others, 1)
+    [K, W] = picard_python_port(EEG.data, others{i, :}, 'verbose', false);
+    assert(~isequal(standard.icaweights, W * K), '%s: value without effect, not a test', others{i, 1});
+    out = run_ica(others{i, :});
+    assert(isequal(out.icaweights, W * K), '%s had no effect', others{i, 1});
+end
+
+% default values
+defaults = {'pca', 0; 'pca', []; 'maxiter', []; 'w_init', []};
+for i = 1:size(defaults, 1)
+    out = run_ica(defaults{i, :});
+    assert(isequal(out.icaweights, standard.icaweights), '%s: not the default', defaults{i, 1});
 end
 
 % what picard_python_port already does: no effect, no warning
@@ -55,7 +74,8 @@ end
 
 % errors: options, and what the message must contain
 wrong = {{'mode', 'other'}, 'Wrong ICA mode'; {'python_defaults', false}, 'picard.m'; ...
-         {'whiten', false}, 'picard.m'; {'max_iterations', 3}, 'unknown'; {'maxiter'}, 'even number'};
+         {'whiten', false}, 'picard.m'; {'whiten', 'off'}, 'picard.m'; {'pca', -1}, 'positive'; ...
+         {'max_iterations', 3}, 'unknown'; {'maxiter'}, 'even number'};
 for i = 1:size(wrong, 1)
     message = '';
     try
