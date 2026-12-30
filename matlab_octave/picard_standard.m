@@ -119,7 +119,12 @@ for n_top = 1:maxiter
         s_list = {};
         y_list = {};
         r_list = {};
-        [tmp, new_Y, new_W, new_loss, direction] = line_search(Y, W, direction, current_loss, 10, false);
+        [converged, new_Y, new_W, new_loss, direction] = line_search(Y, W, direction, current_loss, 10, false);
+        if ~converged
+            % none of the steps tried decreases the loss: keep the last accepted Y and W
+            warning('Picard stopped at iteration %d without converging: no step tried decreased the loss. Gradient norm: %.4g. Requested tolerance: %.4g.', n_top, G_norm, tol);
+            break
+        end
     end
     Y = new_Y;
     W = new_W;
