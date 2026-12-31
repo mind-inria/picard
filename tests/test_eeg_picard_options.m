@@ -75,6 +75,12 @@ for i = 1:length(others)
     assert(isequal(size(out.icaact), [size(W, 1) T]));
 end
 
+for value = {0, []}
+    out = run_ica('python_defaults', false, 'pca', value{1});
+    [~, W] = picard(EEG.data, 'mode', 'standard');
+    assert(isequal(out.icaweights, W), 'pca: not all components');
+end
+
 % ignored with a warning
 ignored = {'distribution', 'logistic'; 'renormalization', 'original'};
 for i = 1:size(ignored, 1)
@@ -87,7 +93,8 @@ end
 % errors: options, and what the message must contain
 wrong = {{'mode', 'other'}, 'Wrong ICA mode'; {'python_defaults', []}, 'true or false'; ...
          {'whiten', 'off'}, 'true or false'; {'pca', -1}, 'between 1 and'; ...
-         {'pca', 7}, 'between 1 and'; ...
+         {'pca', 7}, 'between 1 and'; {'python_defaults', false, 'pca', -1}, 'between 1 and'; ...
+         {'whiten', false, 'w_init', 'random'}, 'must be a matrix'; ...
          {'max_iterations', 3}, 'unknown'; {'maxiter'}, 'even number'};
 for i = 1:size(wrong, 1)
     message = '';

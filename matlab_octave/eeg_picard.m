@@ -17,7 +17,10 @@ function EEG = eeg_picard(EEG, varargin)
 %   Except for 'mode', [] gives the default value of these options.
 %
 % For compatibility with the PICARD 2.0 plugin:
-%   'python_defaults' false or 'whiten' false - runs picard.m, with its options
+%   'python_defaults' false or 'whiten' false - runs picard.m as this plugin did,
+%   with the options of picard.m only ('w_init' must be a matrix). As in this
+%   plugin, 'maxiter', 'tol', 'm', 'centering', 'distribution' and
+%   'renormalization' then have an effect only with 'python_defaults' false.
 %   'python_defaults' true, 'whiten' true, 'distribution' 'logcosh' and
 %   'renormalization' 'pythonlike' - no effect. Otherwise, other distributions and
 %   renormalizations are ignored with a warning: use picard.m for these.
@@ -28,7 +31,8 @@ end
 
 if any_false(varargin, {'python_defaults', 'whiten'})
     % picard_python_port cannot do this: same call as in the PICARD 2.0 plugin
-    [~, EEG.icaweights] = picard(double(EEG.data), 'python_defaults', true, 'verbose', true, 'mode', 'standard', varargin{:});
+    options = picard_options(varargin, size(EEG.data, 1));
+    [~, EEG.icaweights] = picard(double(EEG.data), 'python_defaults', true, 'verbose', true, 'mode', 'standard', options{:});
 else
     options = port_options(varargin, size(EEG.data, 1));
     [K, W, ~] = picard_python_port(double(EEG.data), 'verbose', true, options{:});
@@ -46,6 +50,28 @@ function res = any_false(args, names)
     res = false;
     for i = 1:2:length(args)
         res = res || (any(strcmpi(args{i}, names)) && isequal(args{i + 1}, false));
+    end
+end
+
+function options = picard_options(args, n_channels)
+    % same options, checked, and without 'pca' for all components
+    options = {};
+    for i = 1:2:length(args)
+        value = args{i + 1};
+        if strcmpi(args{i}, 'pca')
+            value = check_components(value, n_channels);
+            if isempty(value), continue, end
+        elseif strcmpi(args{i}, 'w_init') && ~isnumeric(value)
+            error('''w_init'' must be a matrix with ''python_defaults'' or ''whiten'' false');
+        end
+        options = [options, {args{i}, value}];
+    end
+end
+
+function value = check_components(value, n_channels)
+    if isequal(value, 0), value = []; end  % all components
+    if any(value < 1 | value > n_channels)
+        error('The number of components must be between 1 and the number of channels');
     end
 end
 
@@ -72,10 +98,7 @@ function options = port_options(args, n_channels)
             case {'ortho', 'extended', 'n_components', 'w_init', 'max_iter', 'tol', ...
                   'm', 'lambda_min', 'ls_tries', 'centering', 'verbose'}
                 if strcmp(param, 'n_components')
-                    if isequal(value, 0), value = []; end  % all components
-                    if any(value < 1 | value > n_channels)
-                        error('The number of components must be between 1 and the number of channels');
-                    end
+                    value = check_components(value, n_channels);
                 end
                 if ~isempty(value)
                     options = [options, {param, value}];
