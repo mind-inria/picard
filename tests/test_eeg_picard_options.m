@@ -63,6 +63,18 @@ out = run_ica('python_defaults', true, 'whiten', true, 'distribution', 'logcosh'
     'renormalization', 'pythonlike');
 assert(isempty(lastwarn) && isequal(out.icaweights, standard.icaweights));
 
+% done by picard.m, with the options of the PICARD 2.0 plugin
+others = {{'whiten', false}, {'python_defaults', false}, {'whiten', 0, 'mode', 'ortho'}, ...
+          {'python_defaults', false, 'maxiter', 3}, {'Python_defaults', false, 'pca', 4}, ...
+          {'python_defaults', false, 'distribution', 'logcosh', 'renormalization', 'pythonlike'}};
+for i = 1:length(others)
+    [~, W] = picard(EEG.data, 'python_defaults', true, 'mode', 'standard', others{i}{:});
+    lastwarn('');
+    out = run_ica(others{i}{:});
+    assert(isequal(out.icaweights, W) && isempty(strfind(lastwarn, 'ignores')), 'call %d: not picard.m', i);
+    assert(isequal(size(out.icaact), [size(W, 1) T]));
+end
+
 % ignored with a warning
 ignored = {'distribution', 'logistic'; 'renormalization', 'original'};
 for i = 1:size(ignored, 1)
@@ -73,8 +85,8 @@ for i = 1:size(ignored, 1)
 end
 
 % errors: options, and what the message must contain
-wrong = {{'mode', 'other'}, 'Wrong ICA mode'; {'python_defaults', false}, 'picard.m'; ...
-         {'whiten', false}, 'picard.m'; {'whiten', 'off'}, 'picard.m'; {'pca', -1}, 'between 1 and'; ...
+wrong = {{'mode', 'other'}, 'Wrong ICA mode'; {'python_defaults', []}, 'true or false'; ...
+         {'whiten', 'off'}, 'true or false'; {'pca', -1}, 'between 1 and'; ...
          {'pca', 7}, 'between 1 and'; ...
          {'max_iterations', 3}, 'unknown'; {'maxiter'}, 'even number'};
 for i = 1:size(wrong, 1)

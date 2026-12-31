@@ -16,64 +16,82 @@ function EEG = eeg_picard(EEG, varargin)
 %   'ls_tries', 'centering', 'verbose' - see picard_python_port
 %   Except for 'mode', [] gives the default value of these options.
 %
-% Accepted for compatibility, without effect: 'python_defaults' true,
-% 'whiten' true, 'distribution' 'logcosh', 'renormalization' 'pythonlike'.
-% Other distributions and renormalizations are ignored with a warning;
-% 'python_defaults' false and 'whiten' false are errors. Use picard.m for these.
+% For compatibility with the PICARD 2.0 plugin:
+%   'python_defaults' false or 'whiten' false - runs picard.m, with its options
+%   'python_defaults' true, 'whiten' true, 'distribution' 'logcosh' and
+%   'renormalization' 'pythonlike' - no effect. Otherwise, other distributions and
+%   renormalizations are ignored with a warning: use picard.m for these.
 
 if mod(length(varargin), 2) == 1
     error('There should be an even number of optional parameters');
 end
 
-options = {};
-for i = 1:2:length(varargin)
-    param = lower(varargin{i});
-    value = varargin{i + 1};
-    % names of picard.m that picard_python_port calls differently
-    switch param
-        case 'mode'
-            if ~any(strcmp(value, {'standard', 'ortho'}))
-                error('Wrong ICA mode: ''mode'' must be ''standard'' or ''ortho''');
-            end
-            param = 'ortho';
-            value = strcmp(value, 'ortho');
-        case 'pca'
-            param = 'n_components';
-        case 'maxiter'
-            param = 'max_iter';
-    end
-    switch param
-        case {'ortho', 'extended', 'n_components', 'w_init', 'max_iter', 'tol', ...
-              'm', 'lambda_min', 'ls_tries', 'centering', 'verbose'}
-            if strcmp(param, 'n_components')
-                if isequal(value, 0), value = []; end  % all components
-                if any(value < 1 | value > size(EEG.data, 1))
-                    error('The number of components must be between 1 and the number of channels');
-                end
-            end
-            if ~isempty(value)
-                options = [options, {param, value}];
-            end
-        case {'python_defaults', 'whiten'}
-            if ~isequal(value, true)
-                error('eeg_picard supports only true for ''%s'': use picard.m', param);
-            end
-        case 'distribution'
-            warn_if_ignored(param, value, 'logcosh');
-        case 'renormalization'
-            warn_if_ignored(param, value, 'pythonlike');
-        otherwise
-            error('Parameter ''%s'' unknown', param);
-    end
+if any_false(varargin, {'python_defaults', 'whiten'})
+    % picard_python_port cannot do this: same call as in the PICARD 2.0 plugin
+    [~, EEG.icaweights] = picard(double(EEG.data), 'python_defaults', true, 'verbose', true, 'mode', 'standard', varargin{:});
+else
+    options = port_options(varargin, size(EEG.data, 1));
+    [K, W, ~] = picard_python_port(double(EEG.data), 'verbose', true, options{:});
+    EEG.icaweights = W * K;
 end
-
-[K, W, ~] = picard_python_port(double(EEG.data), 'verbose', true, options{:});
-EEG.icaweights = W * K;
 EEG.icasphere = eye(size(EEG.icaweights, 2));
 EEG.icawinv = pinv(EEG.icaweights);
 EEG.icachansind = 1:size(EEG.icaweights, 2);
 EEG.icaact = EEG.icaweights * EEG.icasphere * EEG.data(EEG.icachansind, :);
 EEG.icaact = reshape(EEG.icaact, size(EEG.icaweights, 1), EEG.pnts, EEG.trials);
+end
+
+function res = any_false(args, names)
+    % true if one of these options is false
+    res = false;
+    for i = 1:2:length(args)
+        res = res || (any(strcmpi(args{i}, names)) && isequal(args{i + 1}, false));
+    end
+end
+
+function options = port_options(args, n_channels)
+    % options of picard.m -> options of picard_python_port
+    options = {};
+    for i = 1:2:length(args)
+        param = lower(args{i});
+        value = args{i + 1};
+        % names of picard.m that picard_python_port calls differently
+        switch param
+            case 'mode'
+                if ~any(strcmp(value, {'standard', 'ortho'}))
+                    error('Wrong ICA mode: ''mode'' must be ''standard'' or ''ortho''');
+                end
+                param = 'ortho';
+                value = strcmp(value, 'ortho');
+            case 'pca'
+                param = 'n_components';
+            case 'maxiter'
+                param = 'max_iter';
+        end
+        switch param
+            case {'ortho', 'extended', 'n_components', 'w_init', 'max_iter', 'tol', ...
+                  'm', 'lambda_min', 'ls_tries', 'centering', 'verbose'}
+                if strcmp(param, 'n_components')
+                    if isequal(value, 0), value = []; end  % all components
+                    if any(value < 1 | value > n_channels)
+                        error('The number of components must be between 1 and the number of channels');
+                    end
+                end
+                if ~isempty(value)
+                    options = [options, {param, value}];
+                end
+            case {'python_defaults', 'whiten'}
+                if ~isequal(value, true)
+                    error('''%s'' must be true or false', param);
+                end
+            case 'distribution'
+                warn_if_ignored(param, value, 'logcosh');
+            case 'renormalization'
+                warn_if_ignored(param, value, 'pythonlike');
+            otherwise
+                error('Parameter ''%s'' unknown', param);
+        end
+    end
 end
 
 function warn_if_ignored(param, value, used)
